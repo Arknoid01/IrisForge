@@ -510,13 +510,10 @@ function updateModelBadge(i) {
 }
 
 // ── IMAGE DE DÉPART ───────────────────────────────────────────────────────
-let startImageData = null; // base64
-let currentPassIndex = 0;
-let stepByStepLatent = null; // latent from previous pass for step-by-step
+let startImageData = null; // data:… (photo) ou adresse d'un résultat
 
 function toggleStartImage(val) {
     document.getElementById('startImageBlock').style.display = val ? 'block' : 'none';
-    if (!val) { startImageData = null; }
 }
 
 function loadStartImage(input) {
@@ -525,26 +522,30 @@ function loadStartImage(input) {
     const reader = new FileReader();
     reader.onload = e => {
         startImageData = e.target.result; // data:image/...;base64,...
-        const preview = document.getElementById('startImagePreview');
-        document.getElementById('startImagePreviewImg').src = startImageData;
-        preview.style.display = 'block';
+        montreImageDepart();
     };
     reader.readAsDataURL(file);
+}
+
+// Aperçu, et résolution la plus proche des proportions de l'image (environ 1 mégapixel).
+function montreImageDepart() {
+    const vue = document.getElementById('startImagePreviewImg');
+    vue.onload = () => {
+        const k = Math.sqrt(1024 * 1024 / (vue.naturalWidth * vue.naturalHeight)), a = v => Math.min(2048, Math.max(64, Math.round(v * k / 64) * 64));
+        document.getElementById('imgW').value = a(vue.naturalWidth); document.getElementById('imgH').value = a(vue.naturalHeight);
+        document.querySelectorAll('.size-btn').forEach(b => b.classList.remove('active'));
+    };
+    vue.src = startImageData;
+    document.getElementById('startImagePreview').style.display = 'block';
 }
 
 function useResultAsStart() {
     const img = document.getElementById('resultImg');
     if (!img.src) return;
     startImageData = img.src;
-    document.getElementById('startImagePreviewImg').src = startImageData;
-    document.getElementById('startImagePreview').style.display = 'block';
+    montreImageDepart();
     document.getElementById('useStartImage').checked = true;
     toggleStartImage(true);
-}
-
-async function imageToBase64ForComfy(dataUrl) {
-    // Strip the data:image/xxx;base64, prefix
-    return dataUrl.split(',')[1];
 }
 
 async function uploadImageToComfy(apiUrl, dataUrl) {
@@ -555,26 +556,24 @@ async function uploadImageToComfy(apiUrl, dataUrl) {
     formData.append('image', blob, 'start_image.png');
     formData.append('overwrite', 'true');
     const uploadRes = await fetch(`${apiUrl}/upload/image`, { method: 'POST', body: formData });
-    if (!uploadRes.ok) throw new Error('Upload image failed');
+    if (!uploadRes.ok) throw new Error(`Envoi de l'image refusé (${uploadRes.status})`);
     const data = await uploadRes.json();
-    return data.name; // filename on ComfyUI server
+    return data.subfolder ? data.subfolder + '/' + data.name : data.name; // nom sur le serveur ComfyUI
 }
 
 // ── STEP BY STEP ──────────────────────────────────────────────────────────
-let pendingPasses = []; // remaining passes to execute
-let lastSaveNode = null;
+// Chaque « Continuer » renvoie les passes déjà faites avec la même seed : ComfyUI les a en mémoire et ne calcule que la nouvelle.
+let pasAPas = null; // { seed, fait } : passes déjà montrées
 
-function continueNextPass() {
-    document.getElementById('continueBtn').style.display = 'none';
-    generateImage();
+function montreContinuer() {
+    const b = document.getElementById('continueBtn'), reste = pasAPas && pasAPas.fait < passes.length;
+    b.style.display = reste ? 'block' : 'none';
+    if (reste) b.textContent = `▶ Continuer : passe ${pasAPas.fait + 1} sur ${passes.length}`;
 }
+function continueNextPass() { generateImage(true); }
 
-async function executeNextPass() {
-    generateImage();
-}
-
-function addPass() { if(passes.length>=4)return; passes.push(defaultPass(passes.length)); renderPasses(); }
-function removePass(i) { passes.splice(i,1); renderPasses(); }
+function addPass() { if(passes.length>=4)return; passes.push(defaultPass(passes.length)); renderPasses(); montreContinuer(); }
+function removePass(i) { passes.splice(i,1); renderPasses(); montreContinuer(); }
 function addPassLora(i) {
     const sel = document.getElementById(`pls_${i}`);
     if(!sel.value||passes[i].loras.find(l=>l.name===sel.value))return;
@@ -644,14 +643,18 @@ async function connectAndLoad(retries=3) {
     }
 }
 
+const traduits=new Map(); // même texte, même traduction : sinon ComfyUI referait les passes déjà calculées
 async function translateToEnglish(text) {
     if(!text||!text.trim())return null;
+    if(traduits.has(text))return traduits.get(text);
     try {
         const res=await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=fr|en`, {
             signal: AbortSignal.timeout(30000)
         });
         const data=await res.json();
-        return data.responseStatus===200?data.responseData?.translatedText||null:null;
+        const t=data.responseStatus===200?data.responseData?.translatedText||null:null;
+        if(t)traduits.set(text,t);
+        return t;
     } catch(e){return null;}
 }
 
@@ -692,7 +695,7 @@ function suis(apiUrl,ws,promptId,noeuds,poids) {
         const total=poids.reduce((a,b)=>a+b,0); let fini=false, enCours=null, muets=0, absents=0, minuteur;
         const finit=(f,v)=>{ if(fini)return; fini=true; clearTimeout(minuteur); document.removeEventListener('visibilitychange',revient); try{ws.close();}catch(e){} f(v); };
         const revient=()=>{ if(!document.hidden) verifie(); };
-        const passe=(i,v,m)=>{ const avant=poids.slice(0,i).reduce((a,b)=>a+b,0); Prog.montre(poids.length>1?`Passe ${i+1} sur ${poids.length}`:'Création de l\'image',95*(avant+poids[i]*v/m)/total,`Étape ${v} sur ${m}`); };
+        const passe=(i,v,m,nom)=>{ const avant=poids.slice(0,i).reduce((a,b)=>a+b,0); Prog.montre(nom||(poids.length>1?`Passe ${i+1} sur ${poids.length}`:'Création de l\'image'),95*(avant+poids[i]*v/m)/total,`Étape ${v} sur ${m}`); };
         const verifie=async()=>{
             clearTimeout(minuteur); if(fini)return;
             try {
@@ -714,8 +717,8 @@ function suis(apiUrl,ws,promptId,noeuds,poids) {
         ws.onmessage=ev=>{
             if(fini||typeof ev.data!=='string')return; let m; try{m=JSON.parse(ev.data);}catch(e){return;}
             const d=m.data||{}; if(d.prompt_id!==promptId)return;
-            if(m.type==='executing'&&d.node!=null) { enCours=String(d.node); const n=noeuds[enCours]; if(n?.passe===undefined&&n) Prog.montre(n.nom,n.pct??null,n.detail||''); else if(n) passe(n.passe,0,poids[n.passe]); }
-            else if(m.type==='progress') { const n=noeuds[String(d.node??enCours)]; if(n?.passe!==undefined&&d.max>0) passe(n.passe,d.value,d.max); }
+            if(m.type==='executing'&&d.node!=null) { enCours=String(d.node); const n=noeuds[enCours]; if(n?.passe===undefined&&n) Prog.montre(n.nom,n.pct??null,n.detail||''); else if(n) passe(n.passe,0,poids[n.passe],n.nom); }
+            else if(m.type==='progress') { const n=noeuds[String(d.node??enCours)]; if(n?.passe!==undefined&&d.max>0) passe(n.passe,d.value,d.max,n.nom); }
             else if(m.type==='execution_error') finit(non,new Error((d.exception_message||'Erreur ComfyUI').trim().slice(0,200)));
             else if(m.type==='execution_interrupted') finit(non,new Error('Génération arrêtée'));
             else if(m.type==='execution_success'||(m.type==='executing'&&d.node===null)) setTimeout(verifie,300);
@@ -744,7 +747,11 @@ async function termine(ws,g) {
     Prog.montre('C\'est prêt',100); await new Promise(r=>setTimeout(r,600));
     document.getElementById('downloadBtn').href=imgUrl;
     document.getElementById('resultWrap').classList.add('show');
-    const nb=g.poids.length; Prog.ferme(); showStatus(`✅ Généré en ${nb} passe${nb>1?'s':''}`,'success');
+    document.getElementById('btnUseResult').style.display='';
+    Prog.ferme();
+    if(g.pas) { pasAPas={seed:g.pas.seed,fait:g.pas.fait}; montreContinuer(); }
+    const nb=g.poids.length;
+    showStatus(g.pas&&g.pas.fait<g.pas.total?`👁️ Passe ${g.pas.fait} sur ${g.pas.total} terminée. Tu peux régler la suite avant de continuer.`:`✅ Généré en ${g.pas?g.pas.total:nb} passe${(g.pas?g.pas.total:nb)>1?'s':''}`,'success');
     document.getElementById('resultWrap').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 async function reprends() {
@@ -753,13 +760,21 @@ async function reprends() {
     if(g.apiUrl!==document.getElementById('comfyUrl').value.trim()||Date.now()-g.debut>6*3600e3) { localStorage.removeItem(EN_COURS); return; }
     isGenerating=true; document.getElementById('genBtn').disabled=true;
     const pos=document.getElementById('promptPos'); if(!pos.value) pos.value=g.prompt||'';
+    if(g.passes?.length) { passes=g.passes; renderPasses(); }
+    if(g.width) { document.getElementById('imgW').value=g.width; document.getElementById('imgH').value=g.height; }
+    if(g.depart) { // l'image de départ est restée sur le serveur
+        startImageData=g.depart.url; document.getElementById('startImagePreviewImg').src=startImageData; document.getElementById('startImagePreview').style.display='block';
+        document.getElementById('useStartImage').checked=true; toggleStartImage(true);
+        document.getElementById('img2imgDenoise').value=g.depart.denoise; document.getElementById('img2imgDenoiseVal').textContent=g.depart.denoise.toFixed(2);
+    }
+    if(g.pas) { document.getElementById('stepByStep').checked=true; pasAPas={seed:g.pas.seed,fait:g.pas.fait-1}; }
     try { Prog.ouvre(g.poids); Prog.debut=g.debut; Prog.montre('Je retrouve ta génération');
         await termine(await ecoute(g.apiUrl,g.client),g); }
-    catch(e) { Prog.ferme(); showStatus('❌ '+e.message,'error'); }
+    catch(e) { Prog.ferme(); showStatus('❌ '+e.message,'error'); if(pasAPas?.fait)montreContinuer(); }
     finally { isGenerating=false; document.getElementById('genBtn').disabled=false; }
 }
 
-async function generateImage() {
+async function generateImage(suite=false) {
     if(isGenerating)return;
     syncPassesFromDOM();
     const apiUrl=document.getElementById('comfyUrl').value.trim();
@@ -768,15 +783,23 @@ async function generateImage() {
     const width=parseInt(document.getElementById('imgW').value);
     const height=parseInt(document.getElementById('imgH').value);
     const seedVal=parseInt(document.getElementById('seed').value);
-    const baseSeed=(seedVal===-1||isNaN(seedVal))?Math.floor(Math.random()*999999999):seedVal;
+    suite=suite&&!!pasAPas&&pasAPas.fait<passes.length;
+    const baseSeed=suite?pasAPas.seed:(seedVal===-1||isNaN(seedVal))?Math.floor(Math.random()*999999999):seedVal;
     if(!apiUrl){showStatus('⚠️ URL ComfyUI manquante','error');return;}
     if(!globalPos){showStatus('⚠️ Prompt vide','error');return;}
     syncPassesFromDOM();
     if(passes.some(p=>!p.model)){showStatus('⚠️ Chaque passe doit avoir un modèle','error');return;}
+    const useImg2Img=document.getElementById('useStartImage').checked;
+    if(useImg2Img&&!startImageData){showStatus('⚠️ Choisis d\'abord une image de départ','error');return;}
+    const isStepByStep=suite||(document.getElementById('stepByStep').checked&&passes.length>1);
+    if(!suite) pasAPas=isStepByStep?{seed:baseSeed,fait:0}:null;
+    const nb=isStepByStep?pasAPas.fait+1:passes.length; // passes envoyées cette fois
+    const poids=isStepByStep?[passes[nb-1].steps]:passes.map(p=>p.steps);
     isGenerating=true;
     document.getElementById('genBtn').disabled=true;
+    document.getElementById('continueBtn').style.display='none';
     document.getElementById('resultWrap').classList.remove('show');
-    Prog.ouvre(passes.map(p=>p.steps));
+    Prog.ouvre(poids);
     try {
     Prog.montre('Traduction du prompt');
     const transGlobalPos=await translateToEnglish(globalPos)||globalPos;
@@ -784,23 +807,23 @@ async function generateImage() {
     let nid=1;
     const alloc=()=>String(nid++);
     const latNode=alloc();
-    const useImg2Img = document.getElementById('useStartImage').checked && startImageData;
     const img2imgDenoise = parseFloat(document.getElementById('img2imgDenoise')?.value) || 0.75;
-    const isStepByStep = document.getElementById('stepByStep').checked && passes.length > 1;
 
-    let prevLat=[latNode,0], lastVae=null;
+    let prevLat=[latNode,0], lastVae=null, depart=null;
 
     if (useImg2Img) {
         Prog.montre('Envoi de ton image');
         const imgName = await uploadImageToComfy(apiUrl, startImageData);
-        const loadImgNode = alloc();
-        wf[loadImgNode] = {inputs:{image:imgName, upload:'image'}, class_type:'LoadImage'};
-        // VAEEncode will be added after first checkpoint is defined — store node id
-        wf['_img2img'] = {loadNode: loadImgNode, denoise: img2imgDenoise};
+        const coupe = imgName.lastIndexOf('/');
+        depart = {denoise:img2imgDenoise, url:`${apiUrl}/view?filename=${encodeURIComponent(imgName.slice(coupe+1))}&subfolder=${encodeURIComponent(coupe<0?'':imgName.slice(0,coupe))}&type=input`};
+        const charge = alloc();
+        wf[charge] = {inputs:{image:imgName},class_type:"LoadImage"};
+        // À la taille choisie ; passe 1 l'encode ensuite avec le VAE de son modèle.
+        wf[latNode] = {inputs:{image:[charge,0],upscale_method:'lanczos',width,height,crop:'center'},class_type:"ImageScale"};
     } else {
         wf[latNode]={inputs:{width,height,batch_size:1},class_type:"EmptyLatentImage"};
     }
-    for(let i=0;i<passes.length;i++) {
+    for(let i=0;i<nb;i++) {
         const p=passes[i];
         let mOut, cOut;
         if(p.useUnet && p.model) {
@@ -846,6 +869,7 @@ async function generateImage() {
         const posN=alloc(), negN=alloc(), ksN=alloc();
         wf[posN]={inputs:{text:posText,clip:cOut},class_type:"CLIPTextEncode"};
         wf[negN]={inputs:{text:negText,clip:cOut},class_type:"CLIPTextEncode"};
+        if(i===0&&useImg2Img) { const enc=alloc(); wf[enc]={inputs:{pixels:[latNode,0],vae:lastVae},class_type:"VAEEncode"}; prevLat=[enc,0]; }
         const passdenoise = (i===0 && useImg2Img) ? img2imgDenoise : p.denoise;
         wf[ksN]={inputs:{seed:baseSeed+i,steps:p.steps,cfg:p.cfg,sampler_name:p.sampler,scheduler:p.scheduler,denoise:passdenoise,model:mOut,positive:[posN,0],negative:[negN,0],latent_image:prevLat},class_type:"KSampler"};
         samplers.push(ksN);
@@ -853,20 +877,21 @@ async function generateImage() {
     }
     const decN=alloc(), saveN=alloc();
     wf[decN]={inputs:{samples:prevLat,vae:lastVae},class_type:"VAEDecode"};
-    wf[saveN]={inputs:{filename_prefix:"IrisForge_Custom",images:[decN,0]},class_type:"SaveImage"};
+    // Une étape intermédiaire est montrée sans être enregistrée.
+    wf[saveN]=nb<passes.length?{inputs:{images:[decN,0]},class_type:"PreviewImage"}:{inputs:{filename_prefix:"IrisForge_Custom",images:[decN,0]},class_type:"SaveImage"};
     Prog.montre('Envoi à ComfyUI');
         const noeuds={}; // ce que fait chaque nœud, pour la barre
         for(const [id,x] of Object.entries(wf)) if(/Loader|Merge/.test(x.class_type||'')) noeuds[id]={nom:'Chargement du modèle',detail:String(x.inputs.ckpt_name||x.inputs.unet_name||x.inputs.lora_name||'').replace(/\.[a-z]+$/,'')};
             else noeuds[id]={nom:'Préparation'};
-        samplers.forEach((id,i)=>noeuds[id]={passe:i}); noeuds[decN]={nom:'Finitions',pct:96}; noeuds[saveN]={nom:'Enregistrement',pct:98};
+        samplers.forEach((id,i)=>noeuds[id]=!isStepByStep?{passe:i}:i===nb-1?{passe:0,nom:`Passe ${nb} sur ${passes.length}`}:{nom:`Je refais la passe ${i+1}`}); noeuds[decN]={nom:'Finitions',pct:96}; noeuds[saveN]={nom:'Enregistrement',pct:98};
         const ws=await ecoute(apiUrl);
         const qr=await fetch(`${apiUrl}/prompt`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:wf,client_id:clientId})});
         if(!qr.ok){ ws.close(); const e=await qr.json().catch(()=>null); throw new Error(e?.error?.message||`Erreur API (${qr.status})`); }
         const {prompt_id:promptId}=await qr.json();
-        const g={promptId,apiUrl,saveN,noeuds,poids:passes.map(p=>p.steps),client:clientId,debut:Prog.debut,prompt:globalPos};
+        const g={promptId,apiUrl,saveN,noeuds,poids,pas:isStepByStep?{seed:baseSeed,fait:nb,total:passes.length}:null,client:clientId,debut:Prog.debut,prompt:globalPos,width,height,depart,passes:JSON.parse(JSON.stringify(passes))};
         localStorage.setItem(EN_COURS,JSON.stringify(g));
         await termine(ws,g);
-    } catch(e) { Prog.ferme(); showStatus('❌ '+e.message,'error'); }
+    } catch(e) { Prog.ferme(); showStatus('❌ '+e.message,'error'); if(pasAPas?.fait)montreContinuer(); }
     finally { isGenerating=false; document.getElementById('genBtn').disabled=false; }
 }
 
