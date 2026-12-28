@@ -384,6 +384,7 @@
         <a href="workflows.html" class="sidebar-link"><span class="icon">⚙️</span> Workflows</a>
         <div class="sidebar-divider"></div>
         <a href="studio.html" class="sidebar-link"><span class="icon">📦</span> Modèles</a>
+        <a href="settings.html" class="sidebar-link"><span class="icon">🔧</span> Paramètres</a>
     </nav>
     </div>
 <div class="container">
@@ -1307,6 +1308,34 @@
                 if (!promptId) throw new Error('Pas de prompt_id dans la réponse : ' + JSON.stringify(data));
                 saveGenerationState(promptId, saveNodeId, apiUrl);
 
+                // Fin de la vidéo, vue en direct ou par la vérification régulière.
+                let enReception = false;
+                const recupere = async () => {
+                    if (settled || enReception) return; enReception = true;
+                    try {
+                        const histRes = await fetch(`${apiUrl}/history/${promptId}`, { signal: AbortSignal.timeout(15000) });
+                        if (!histRes.ok) throw new Error(`Erreur historique (${histRes.status})`);
+                        const h = (await histRes.json())[promptId]; muets = 0;
+                        if (!h) return;
+                        if (h.status?.status_str === 'error') {
+                            const e = h.status.messages?.find(m => m[0] === 'execution_error');
+                            clearGenerationState(); return safeReject(new Error(e?.[1]?.exception_message?.trim().slice(0, 200) || 'ComfyUI a arrêté la génération'));
+                        }
+                        const saveNode = h.outputs?.[saveNodeId];
+                        const videoInfo = saveNode ? (saveNode.videos || saveNode.images || saveNode.gifs || [])[0] : null;
+                        if (!videoInfo) { clearGenerationState(); return safeReject(new Error('Aucune vidéo dans la réponse ComfyUI')); }
+                        const videoUrl = `${apiUrl}/view?filename=${encodeURIComponent(videoInfo.filename)}&subfolder=${encodeURIComponent(videoInfo.subfolder||'')}&type=${encodeURIComponent(videoInfo.type||'output')}`;
+                        const videoRes = await fetch(videoUrl);
+                        if (!videoRes.ok) throw new Error(`Erreur téléchargement vidéo (${videoRes.status})`);
+                        const videoBlob = await videoRes.blob();
+                        clearGenerationState();
+                        safeResolve({ videoBlob });
+                    } catch (err) { if (++muets >= 20) safeReject(new Error('ComfyUI ne répond plus. S\'il revient, recharge la page pour récupérer ta vidéo.')); }
+                    finally { enReception = false; }
+                };
+                let muets = 0;
+                const veille = setInterval(() => { if (settled) clearInterval(veille); else recupere(); }, 5000);
+
                 const wsUrl = apiUrl.replace(/^http/, 'ws');
                 ws = new WebSocket(`${wsUrl}/ws?clientId=${clientId}`);
 
@@ -1329,30 +1358,11 @@
                     }
 
                     if (msg.type === 'executing' && msg.data.prompt_id === promptId && msg.data.node === null) {
-                        setTimeout(async () => {
-                            try {
-                                const histRes = await fetch(`${apiUrl}/history/${promptId}`);
-                                if (!histRes.ok) throw new Error(`Erreur historique (${histRes.status})`);
-                                const hist = await histRes.json();
-                                if (hist[promptId] && hist[promptId].outputs) {
-                                    const saveNode = hist[promptId].outputs[saveNodeId];
-                                    const videoInfo = saveNode ? (saveNode.videos || saveNode.images || saveNode.gifs || [])[0] : null;
-                                    if (videoInfo) {
-                                        const videoUrl = `${apiUrl}/view?filename=${encodeURIComponent(videoInfo.filename)}&subfolder=${encodeURIComponent(videoInfo.subfolder||'')}&type=${encodeURIComponent(videoInfo.type||'output')}`;
-                                        const videoRes = await fetch(videoUrl);
-                                        if (!videoRes.ok) throw new Error(`Erreur téléchargement vidéo (${videoRes.status})`);
-                                        const videoBlob = await videoRes.blob();
-                                        clearGenerationState();
-                                        safeResolve({ videoBlob });
-                                    } else { throw new Error('Aucune vidéo dans la réponse ComfyUI'); }
-                                } else { throw new Error('Historique introuvable'); }
-                            } catch(err) { safeReject(err); }
-                        }, 1000);
+                        setTimeout(recupere, 1000);
                     }
                 };
 
-                ws.onerror = () => safeReject(new Error('Erreur WebSocket — vérifiez que ComfyUI est accessible'));
-                ws.onclose = (e) => { if (!settled && !e.wasClean && e.code !== 1000) safeReject(new Error('WebSocket fermé inopinément')); };
+                // Direct coupé (appli en arrière-plan, réseau) : la vérification régulière prend le relais.
             })
             .catch(safeReject);
         });

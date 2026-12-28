@@ -101,6 +101,23 @@
         .status-bar.success { background:rgba(74,222,128,0.1); border:1px solid rgba(74,222,128,0.2); color:var(--green); }
         .spinner { width:16px; height:16px; border:2px solid rgba(102,126,234,0.3); border-top-color:var(--blue); border-radius:50%; animation:spin 0.8s linear infinite; flex-shrink:0; }
         @keyframes spin { to { transform:rotate(360deg); } }
+        /* Progression de la génération */
+        .prog { display:none; margin-top:12px; padding:18px 18px 16px; border-radius:16px; background:linear-gradient(160deg,rgba(102,126,234,0.13),rgba(236,72,153,0.07)); border:1px solid rgba(167,139,250,0.28); }
+        .prog.show { display:block; animation:prog-in 0.35s ease; }
+        @keyframes prog-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+        .prog-top { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+        .prog-step { font-family:'Syne',sans-serif; font-weight:700; font-size:15px; }
+        .prog-pct { font-family:'JetBrains Mono',monospace; font-size:24px; font-weight:500; background:linear-gradient(90deg,var(--blue),var(--pink)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+        .prog-track { position:relative; height:12px; margin:14px 0 12px; border-radius:99px; background:rgba(255,255,255,0.07); }
+        .prog-fill { position:relative; height:100%; width:0; min-width:12px; border-radius:99px; background:linear-gradient(90deg,var(--blue),var(--violet) 55%,var(--pink)); box-shadow:0 0 18px rgba(167,139,250,0.55); transition:width 0.5s cubic-bezier(0.3,0.7,0.3,1); overflow:hidden; }
+        .prog-fill::after { content:''; position:absolute; inset:0; background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,0.55) 50%,transparent 70%); transform:translateX(-100%); animation:prog-shine 1.8s ease-in-out infinite; }
+        @keyframes prog-shine { to { transform:translateX(100%); } }
+        .prog.wait .prog-track { overflow:hidden; }
+        .prog.wait .prog-fill { width:35% !important; transition:none; animation:prog-wait 1.7s ease-in-out infinite alternate; }
+        @keyframes prog-wait { from { transform:translateX(-30%); } to { transform:translateX(215%); } }
+        .prog-marks span { position:absolute; top:-3px; width:2px; height:18px; margin-left:-1px; border-radius:2px; background:rgba(255,255,255,0.28); }
+        .prog-foot { display:flex; justify-content:space-between; gap:12px; font-size:12px; color:rgba(255,255,255,0.5); }
+        @media (prefers-reduced-motion:reduce) { .prog, .prog-fill, .prog-fill::after { animation:none !important; } }
         .result-wrap { display:none; margin-top:16px; }
         .result-wrap.show { display:block; }
         .result-img { width:100%; border-radius:16px; display:block; }
@@ -134,6 +151,7 @@
         <a href="workflows.html" class="sidebar-link"><span class="icon">⚙️</span> Workflows</a>
         <div class="sidebar-divider"></div>
         <a href="studio.html" class="sidebar-link"><span class="icon">📦</span> Modèles</a>
+        <a href="settings.html" class="sidebar-link"><span class="icon">🔧</span> Paramètres</a>
     </nav>
 </div>
 <div class="topbar">
@@ -238,6 +256,11 @@
     <button class="btn btn-ghost" style="width:100%;margin-top:8px;justify-content:center;" onclick="saveAsWorkflow()">💾 Sauvegarder comme workflow</button>
     <button class="continue-btn" id="continueBtn" onclick="continueNextPass()">▶ Continuer vers passe suivante</button>
     <div class="status-bar" id="statusBar"><div class="spinner" id="spinner"></div><span id="statusText"></span></div>
+    <div class="prog" id="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+        <div class="prog-top"><div class="prog-step" id="progStep"></div><div class="prog-pct" id="progPct"></div></div>
+        <div class="prog-track"><div class="prog-fill" id="progFill"></div><div class="prog-marks" id="progMarks"></div></div>
+        <div class="prog-foot"><span id="progDetail"></span><span id="progTime"></span></div>
+    </div>
     <div class="result-wrap" id="resultWrap">
         <img id="resultImg" class="result-img" alt="Résultat">
         <div class="result-actions">
@@ -632,6 +655,110 @@ async function translateToEnglish(text) {
     } catch(e){return null;}
 }
 
+// ── PROGRESSION ──────────────────────────────────────────────────────────────
+// pct null : durée inconnue (traduction, chargement du modèle), la barre va et vient.
+const Prog = {
+    debut:0, pct:0, premier:null, horloge:null,
+    ouvre(poids) {
+        const total=poids.reduce((a,b)=>a+b,0); let s=0;
+        document.getElementById('progMarks').innerHTML=poids.slice(0,-1).map(p=>{s+=p; return `<span style="left:${95*s/total}%"></span>`;}).join('');
+        this.debut=Date.now(); this.pct=0; this.premier=null; document.getElementById('progFill').style.width='0';
+        document.getElementById('statusBar').classList.remove('show'); document.getElementById('prog').classList.add('show');
+        clearInterval(this.horloge); this.horloge=setInterval(()=>this.temps(),1000); this.temps();
+    },
+    montre(etape,pct=null,detail='') {
+        const el=document.getElementById('prog');
+        if(pct!==null) { this.pct=Math.max(this.pct,Math.min(100,pct)); if(!this.premier&&this.pct>0)this.premier={t:Date.now(),p:this.pct}; }
+        const attend=pct===null&&this.pct===0;
+        el.classList.toggle('wait',attend); document.getElementById('progStep').textContent=etape; document.getElementById('progDetail').textContent=detail;
+        document.getElementById('progPct').textContent=attend?'':Math.floor(this.pct)+' %'; if(!attend)document.getElementById('progFill').style.width=this.pct+'%';
+        if(attend)el.removeAttribute('aria-valuenow'); else el.setAttribute('aria-valuenow',Math.floor(this.pct)); el.setAttribute('aria-valuetext',etape);
+        this.temps();
+    },
+    dit(s) { s=Math.max(0,Math.round(s)); return s<60?s+' s':Math.floor(s/60)+' min '+String(s%60).padStart(2,'0'); },
+    ecoule() { return this.dit((Date.now()-this.debut)/1000); },
+    temps() {
+        let t=this.ecoule(); const f=this.premier;
+        if(f&&this.pct-f.p>=8&&this.pct<95) t+=' · encore '+this.dit((95-this.pct)*(Date.now()-f.t)/1000/(this.pct-f.p));
+        document.getElementById('progTime').textContent=t;
+    },
+    ferme() { clearInterval(this.horloge); document.getElementById('prog').classList.remove('show','wait'); }
+};
+
+// Suit une génération jusqu'au bout. Rend les fichiers créés, ou lève une erreur lisible.
+// Le direct (WebSocket) fait avancer la barre ; la vérification régulière assure la fin même si le direct a coupé.
+function suis(apiUrl,ws,promptId,noeuds,poids) {
+    return new Promise((ok,non)=>{
+        const total=poids.reduce((a,b)=>a+b,0); let fini=false, enCours=null, muets=0, absents=0, minuteur;
+        const finit=(f,v)=>{ if(fini)return; fini=true; clearTimeout(minuteur); document.removeEventListener('visibilitychange',revient); try{ws.close();}catch(e){} f(v); };
+        const revient=()=>{ if(!document.hidden) verifie(); };
+        const passe=(i,v,m)=>{ const avant=poids.slice(0,i).reduce((a,b)=>a+b,0); Prog.montre(poids.length>1?`Passe ${i+1} sur ${poids.length}`:'Création de l\'image',95*(avant+poids[i]*v/m)/total,`Étape ${v} sur ${m}`); };
+        const verifie=async()=>{
+            clearTimeout(minuteur); if(fini)return;
+            try {
+                const r=await fetch(`${apiUrl}/history/${promptId}`,{signal:AbortSignal.timeout(15000)}); if(!r.ok)throw new Error();
+                const h=(await r.json())[promptId]; muets=0;
+                if(h) {
+                    const e=h.status?.messages?.find(m=>m[0]==='execution_error');
+                    if(h.status?.status_str==='error') return finit(non,new Error(e?.[1]?.exception_message?.trim().slice(0,200)||'ComfyUI a arrêté la génération'));
+                    return finit(ok,h.outputs||{});
+                }
+                const q=await (await fetch(`${apiUrl}/queue`,{signal:AbortSignal.timeout(15000)})).json();
+                const rang=(q.queue_pending||[]).some(x=>x[1]===promptId), tourne=(q.queue_running||[]).some(x=>x[1]===promptId);
+                absents=rang||tourne?0:absents+1;
+                if(absents>=3) return finit(non,new Error('ComfyUI a redémarré, la génération est perdue'));
+                if(rang&&!enCours) Prog.montre('En file d\'attente',null,'Une autre génération passe avant');
+            } catch(e) { if(++muets>=20) return finit(non,Object.assign(new Error('ComfyUI ne répond plus. S\'il revient, recharge la page : je reprendrai.'),{garde:true})); }
+            if(!fini) minuteur=setTimeout(verifie,3000);
+        };
+        ws.onmessage=ev=>{
+            if(fini||typeof ev.data!=='string')return; let m; try{m=JSON.parse(ev.data);}catch(e){return;}
+            const d=m.data||{}; if(d.prompt_id!==promptId)return;
+            if(m.type==='executing'&&d.node!=null) { enCours=String(d.node); const n=noeuds[enCours]; if(n?.passe===undefined&&n) Prog.montre(n.nom,n.pct??null,n.detail||''); else if(n) passe(n.passe,0,poids[n.passe]); }
+            else if(m.type==='progress') { const n=noeuds[String(d.node??enCours)]; if(n?.passe!==undefined&&d.max>0) passe(n.passe,d.value,d.max); }
+            else if(m.type==='execution_error') finit(non,new Error((d.exception_message||'Erreur ComfyUI').trim().slice(0,200)));
+            else if(m.type==='execution_interrupted') finit(non,new Error('Génération arrêtée'));
+            else if(m.type==='execution_success'||(m.type==='executing'&&d.node===null)) setTimeout(verifie,300);
+        };
+        minuteur=setTimeout(verifie,3000);
+        document.addEventListener('visibilitychange',revient);
+    });
+}
+
+// Ouvert avant l'envoi : une image très rapide serait sinon finie avant qu'on écoute.
+function ecoute(apiUrl,client=clientId) {
+    return new Promise(ok=>{ const ws=new WebSocket(`${apiUrl.replace(/^http/,'ws')}/ws?clientId=${client}`); const t=setTimeout(()=>ok(ws),5000); ws.onopen=ws.onerror=()=>{clearTimeout(t);ok(ws);}; });
+}
+
+// Gardé jusqu'à l'arrivée de l'image : la page peut être quittée, rechargée ou fermée, ComfyUI continue et on reprend ici.
+const EN_COURS='irisforge_custom_encours';
+async function termine(ws,g) {
+    const oublie=()=>localStorage.removeItem(EN_COURS);
+    let sorties; try { sorties=await suis(g.apiUrl,ws,g.promptId,g.noeuds,g.poids); } catch(e) { if(!e.garde)oublie(); throw e; }
+    const img=sorties[g.saveN]?.images?.[0]; if(!img) { oublie(); throw new Error('Image introuvable'); }
+    const imgUrl=`${g.apiUrl}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder||'')}&type=${encodeURIComponent(img.type||'output')}`;
+    Prog.montre('Réception de l\'image',99);
+    const vue=document.getElementById('resultImg');
+    await new Promise((ok,non)=>{ vue.onload=ok; vue.onerror=()=>non(new Error('Image créée, mais impossible de la recevoir. Recharge la page.')); vue.src=imgUrl; });
+    oublie();
+    Prog.montre('C\'est prêt',100); await new Promise(r=>setTimeout(r,600));
+    document.getElementById('downloadBtn').href=imgUrl;
+    document.getElementById('resultWrap').classList.add('show');
+    const nb=g.poids.length; Prog.ferme(); showStatus(`✅ Généré en ${nb} passe${nb>1?'s':''}`,'success');
+    document.getElementById('resultWrap').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+async function reprends() {
+    let g; try { g=JSON.parse(localStorage.getItem(EN_COURS)); } catch(e) {}
+    if(!g||isGenerating) return;
+    if(g.apiUrl!==document.getElementById('comfyUrl').value.trim()||Date.now()-g.debut>6*3600e3) { localStorage.removeItem(EN_COURS); return; }
+    isGenerating=true; document.getElementById('genBtn').disabled=true;
+    const pos=document.getElementById('promptPos'); if(!pos.value) pos.value=g.prompt||'';
+    try { Prog.ouvre(g.poids); Prog.debut=g.debut; Prog.montre('Je retrouve ta génération');
+        await termine(await ecoute(g.apiUrl,g.client),g); }
+    catch(e) { Prog.ferme(); showStatus('❌ '+e.message,'error'); }
+    finally { isGenerating=false; document.getElementById('genBtn').disabled=false; }
+}
+
 async function generateImage() {
     if(isGenerating)return;
     syncPassesFromDOM();
@@ -649,9 +776,11 @@ async function generateImage() {
     isGenerating=true;
     document.getElementById('genBtn').disabled=true;
     document.getElementById('resultWrap').classList.remove('show');
-    showStatus('Traduction...','loading');
+    Prog.ouvre(passes.map(p=>p.steps));
+    try {
+    Prog.montre('Traduction du prompt');
     const transGlobalPos=await translateToEnglish(globalPos)||globalPos;
-    const wf={};
+    const wf={}, samplers=[];
     let nid=1;
     const alloc=()=>String(nid++);
     const latNode=alloc();
@@ -662,7 +791,7 @@ async function generateImage() {
     let prevLat=[latNode,0], lastVae=null;
 
     if (useImg2Img) {
-        showStatus('Upload image...','loading');
+        Prog.montre('Envoi de ton image');
         const imgName = await uploadImageToComfy(apiUrl, startImageData);
         const loadImgNode = alloc();
         wf[loadImgNode] = {inputs:{image:imgName, upload:'image'}, class_type:'LoadImage'};
@@ -719,46 +848,26 @@ async function generateImage() {
         wf[negN]={inputs:{text:negText,clip:cOut},class_type:"CLIPTextEncode"};
         const passdenoise = (i===0 && useImg2Img) ? img2imgDenoise : p.denoise;
         wf[ksN]={inputs:{seed:baseSeed+i,steps:p.steps,cfg:p.cfg,sampler_name:p.sampler,scheduler:p.scheduler,denoise:passdenoise,model:mOut,positive:[posN,0],negative:[negN,0],latent_image:prevLat},class_type:"KSampler"};
+        samplers.push(ksN);
         prevLat=[ksN,0];
     }
     const decN=alloc(), saveN=alloc();
     wf[decN]={inputs:{samples:prevLat,vae:lastVae},class_type:"VAEDecode"};
     wf[saveN]={inputs:{filename_prefix:"IrisForge_Custom",images:[decN,0]},class_type:"SaveImage"};
-    showStatus('Envoi du workflow...','loading');
-    try {
+    Prog.montre('Envoi à ComfyUI');
+        const noeuds={}; // ce que fait chaque nœud, pour la barre
+        for(const [id,x] of Object.entries(wf)) if(/Loader|Merge/.test(x.class_type||'')) noeuds[id]={nom:'Chargement du modèle',detail:String(x.inputs.ckpt_name||x.inputs.unet_name||x.inputs.lora_name||'').replace(/\.[a-z]+$/,'')};
+            else noeuds[id]={nom:'Préparation'};
+        samplers.forEach((id,i)=>noeuds[id]={passe:i}); noeuds[decN]={nom:'Finitions',pct:96}; noeuds[saveN]={nom:'Enregistrement',pct:98};
+        const ws=await ecoute(apiUrl);
         const qr=await fetch(`${apiUrl}/prompt`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:wf,client_id:clientId})});
-        if(!qr.ok)throw new Error(`Erreur API (${qr.status})`);
+        if(!qr.ok){ ws.close(); const e=await qr.json().catch(()=>null); throw new Error(e?.error?.message||`Erreur API (${qr.status})`); }
         const {prompt_id:promptId}=await qr.json();
-        const totalSteps=passes.reduce((s,p)=>s+p.steps,0);
-        showStatus(`Génération... (${passes.length} passe${passes.length>1?'s':''}, ${totalSteps} steps)`,'loading');
-        const ws=new WebSocket(`${apiUrl.replace('http','ws')}/ws?clientId=${clientId}`);
-        ws.onmessage=async(event)=>{
-            if(typeof event.data!=='string')return;
-            let msg; try{msg=JSON.parse(event.data);}catch(e){return;}
-            if(msg.type==='progress'&&msg.data.prompt_id===promptId)
-                showStatus(`Génération... ${msg.data.value}/${msg.data.max}`,'loading');
-            if(msg.type==='executing'&&msg.data.prompt_id===promptId&&msg.data.node===null){
-                ws.close();
-                showStatus("Récupération de l'image...",'loading');
-                await new Promise(r=>setTimeout(r,500));
-                try {
-                    const hr=await fetch(`${apiUrl}/history/${promptId}`);
-                    const hist=await hr.json();
-                    const out=hist[promptId]?.outputs?.[saveN];
-                    if(out?.images?.length){
-                        const img=out.images[0];
-                        const imgUrl=`${apiUrl}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder||'')}&type=${encodeURIComponent(img.type||'output')}`;
-                        document.getElementById('resultImg').src=imgUrl;
-                        document.getElementById('resultWrap').classList.add('show');
-                        document.getElementById('downloadBtn').href=imgUrl;
-                        showStatus(`✅ Généré en ${passes.length} passe${passes.length>1?'s':''} !`,'success');
-                    } else throw new Error('Image introuvable');
-                } catch(e){showStatus('❌ '+e.message,'error');}
-                isGenerating=false; document.getElementById('genBtn').disabled=false;
-            }
-        };
-        ws.onerror=()=>{showStatus('❌ Erreur WebSocket','error');isGenerating=false;document.getElementById('genBtn').disabled=false;};
-    } catch(e){showStatus('❌ '+e.message,'error');isGenerating=false;document.getElementById('genBtn').disabled=false;}
+        const g={promptId,apiUrl,saveN,noeuds,poids:passes.map(p=>p.steps),client:clientId,debut:Prog.debut,prompt:globalPos};
+        localStorage.setItem(EN_COURS,JSON.stringify(g));
+        await termine(ws,g);
+    } catch(e) { Prog.ferme(); showStatus('❌ '+e.message,'error'); }
+    finally { isGenerating=false; document.getElementById('genBtn').disabled=false; }
 }
 
 function syncPassesFromDOM() {
@@ -847,7 +956,7 @@ passes=[defaultPass(0)];
 renderPasses();
 loadPendingWorkflow();
 const savedUrl=localStorage.getItem('comfyUrl');
-if(savedUrl){document.getElementById('comfyUrl').value=savedUrl;connectAndLoad();}
+if(savedUrl){document.getElementById('comfyUrl').value=savedUrl;connectAndLoad();reprends();}
 
 </script>
 </body>

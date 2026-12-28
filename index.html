@@ -358,21 +358,26 @@
             </div>
 
             <div class="nav-section">
-                <div class="section-title">Navigation</div>
+                <div class="section-title">Créer</div>
                 <div class="tiles-col">
-                    <a class="page-tile disabled" id="card-index" href="forge.html">
-                        <div class="tile-icon">🎨</div>
-                        <div class="tile-info"><div class="tile-name">IrisForge 2.0</div><div class="tile-desc">Génération avancée</div></div>
-                        <span class="tile-arrow">›</span>
-                    </a>
-                    <a class="page-tile disabled" id="card-base" href="base.html">
-                        <div class="tile-icon">⚡</div>
-                        <div class="tile-info"><div class="tile-name">IrisForge 3.0</div><div class="tile-desc">Génération rapide</div></div>
+                    <a class="page-tile disabled" id="card-custom" href="custom.html">
+                        <div class="tile-icon">🛠️</div>
+                        <div class="tile-info"><div class="tile-name">Custom</div><div class="tile-desc">Créer une image</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
                     <a class="page-tile disabled" id="card-editor" href="editor.html">
                         <div class="tile-icon">✏️</div>
                         <div class="tile-info"><div class="tile-name">Éditeur</div><div class="tile-desc">Retouche & inpainting</div></div>
+                        <span class="tile-arrow">›</span>
+                    </a>
+                    <a class="page-tile disabled" id="card-video" href="video.html">
+                        <div class="tile-icon">🎬</div>
+                        <div class="tile-info"><div class="tile-name">Vidéo</div><div class="tile-desc">Image to video</div></div>
+                        <span class="tile-arrow">›</span>
+                    </a>
+                    <a class="page-tile disabled" id="card-assemblage" href="assemblage.html">
+                        <div class="tile-icon">🎞️</div>
+                        <div class="tile-info"><div class="tile-name">Assemblage</div><div class="tile-desc">Montage de clips</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
                 </div>
@@ -404,24 +409,9 @@
             <div class="nav-section">
                 <div class="section-title" style="text-align:right">Outils</div>
                 <div class="tiles-col">
-                    <a class="page-tile disabled" id="card-video" href="video.html">
-                        <div class="tile-icon">🎬</div>
-                        <div class="tile-info"><div class="tile-name">Vidéo</div><div class="tile-desc">Image to video</div></div>
-                        <span class="tile-arrow">›</span>
-                    </a>
-                    <a class="page-tile disabled" id="card-assemblage" href="assemblage.html">
-                        <div class="tile-icon">🎞️</div>
-                        <div class="tile-info"><div class="tile-name">Assemblage</div><div class="tile-desc">Montage de clips</div></div>
-                        <span class="tile-arrow">›</span>
-                    </a>
                     <a class="page-tile disabled" id="card-historique" href="historique.html">
                         <div class="tile-icon">📜</div>
                         <div class="tile-info"><div class="tile-name">Historique</div><div class="tile-desc">Toutes les générations</div></div>
-                        <span class="tile-arrow">›</span>
-                    </a>
-                    <a class="page-tile" id="card-studio" href="studio.html">
-                        <div class="tile-icon">🤖</div>
-                        <div class="tile-info"><div class="tile-name">Studio IA</div><div class="tile-desc">Éditeur assisté par Claude</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
                     <a class="page-tile" id="card-prompt" href="prompt.html">
@@ -429,8 +419,18 @@
                         <div class="tile-info"><div class="tile-name">Prompts</div><div class="tile-desc">Bibliothèque de prompts</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
-                    <a class="page-tile" id="card-settings" href="settings.html">
+                    <a class="page-tile" id="card-workflows" href="workflows.html">
                         <div class="tile-icon">⚙️</div>
+                        <div class="tile-info"><div class="tile-name">Workflows</div><div class="tile-desc">Réglages enregistrés</div></div>
+                        <span class="tile-arrow">›</span>
+                    </a>
+                    <a class="page-tile" id="card-studio" href="studio.html">
+                        <div class="tile-icon">📦</div>
+                        <div class="tile-info"><div class="tile-name">Modèles</div><div class="tile-desc">Clés & téléchargements</div></div>
+                        <span class="tile-arrow">›</span>
+                    </a>
+                    <a class="page-tile" id="card-settings" href="settings.html">
+                        <div class="tile-icon">🔧</div>
                         <div class="tile-info"><div class="tile-name">Paramètres</div><div class="tile-desc">Sauvegardes GitHub</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
@@ -458,8 +458,8 @@
 </div>
 
 <script>
-    // Pages qui ont besoin de ComfyUI. Prompts, Studio et Paramètres restent ouverts sans pod.
-    const PAGES = ['card-index','card-base','card-editor','card-video','card-assemblage','card-historique'];
+    // Pages qui ont besoin de ComfyUI. Les autres restent ouvertes sans pod.
+    const PAGES = ['card-custom','card-editor','card-video','card-assemblage','card-historique'];
 
     function setCardsEnabled(enabled) {
         PAGES.forEach(id => {
