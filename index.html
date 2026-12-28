@@ -419,14 +419,19 @@
                         <div class="tile-info"><div class="tile-name">Historique</div><div class="tile-desc">Toutes les générations</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
-                    <a class="page-tile disabled" id="card-studio" href="studio.html">
+                    <a class="page-tile" id="card-studio" href="studio.html">
                         <div class="tile-icon">🤖</div>
                         <div class="tile-info"><div class="tile-name">Studio IA</div><div class="tile-desc">Éditeur assisté par Claude</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
-                    <a class="page-tile disabled" id="card-prompt" href="prompt.html">
+                    <a class="page-tile" id="card-prompt" href="prompt.html">
                         <div class="tile-icon">💬</div>
                         <div class="tile-info"><div class="tile-name">Prompts</div><div class="tile-desc">Bibliothèque de prompts</div></div>
+                        <span class="tile-arrow">›</span>
+                    </a>
+                    <a class="page-tile" id="card-settings" href="settings.html">
+                        <div class="tile-icon">⚙️</div>
+                        <div class="tile-info"><div class="tile-name">Paramètres</div><div class="tile-desc">Sauvegardes GitHub</div></div>
                         <span class="tile-arrow">›</span>
                     </a>
                 </div>
@@ -453,7 +458,8 @@
 </div>
 
 <script>
-    const PAGES = ['card-index','card-base','card-editor','card-video','card-assemblage','card-historique','card-prompt','card-studio'];
+    // Pages qui ont besoin de ComfyUI. Prompts, Studio et Paramètres restent ouverts sans pod.
+    const PAGES = ['card-index','card-base','card-editor','card-video','card-assemblage','card-historique'];
 
     function setCardsEnabled(enabled) {
         PAGES.forEach(id => {
