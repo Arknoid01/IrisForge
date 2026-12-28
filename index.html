@@ -488,7 +488,19 @@
         }
     }
 
+    // L'appli Comfy ouvre le site avec #comfy=<adresse du pod>. Seule une adresse RunPod de ce format est acceptée.
+    function lireLien() {
+        const m = location.hash.match(/^#comfy=(https:\/\/[a-z0-9]+-8188\.proxy\.runpod\.net)$/);
+        if (!m) return false;
+        history.replaceState(null, '', location.pathname);
+        document.getElementById('comfyUrl').value = m[1];
+        validateUrl();
+        return true;
+    }
+    window.addEventListener('hashchange', lireLien);
+
     window.addEventListener('DOMContentLoaded', () => {
+        if (lireLien()) return;
         const saved = localStorage.getItem('comfyUrl');
         if (saved) {
             document.getElementById('comfyUrl').value = saved;
