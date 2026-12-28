@@ -38,7 +38,7 @@ const GH = {
             if (res.status === 401) throw new Error('Token invalide ou manquant');
             if (!res.ok) throw new Error(`GitHub read error ${res.status}`);
             const json = await res.json();
-            const data = JSON.parse(atob(json.content.replace(/\n/g, '')));
+            const data = JSON.parse(decodeURIComponent(escape(atob(json.content.replace(/\n/g, '')))));
             return { data, sha: json.sha };
         } catch (e) {
             console.error('GH read error:', e);
