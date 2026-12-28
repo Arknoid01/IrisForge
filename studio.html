@@ -230,6 +230,7 @@
         <div style="margin-top:12px; display:flex; gap:8px;">
             <button class="btn btn-primary btn-sm" onclick="saveKeys()">💾 Sauvegarder</button>
             <button class="btn btn-ghost btn-sm" onclick="showKeys()">👁 Afficher</button>
+            <button class="btn btn-ghost btn-sm" id="btnComfy" onclick="sendKeysToComfy()" style="display:none;">📱 Envoyer à Comfy</button>
         </div>
         <div id="keyStatus" class="status-msg"></div>
     </div>
@@ -332,6 +333,16 @@
         updateKeyDots();
         showMsg('keyStatus', '✅ Clés sauvegardées', 'ok');
     }
+
+    // Passe les clés de téléchargement à l'appli Comfy de ce téléphone, qui demande confirmation. Rien ne sort du téléphone.
+    function sendKeysToComfy() {
+        saveKeys();
+        const keys = JSON.parse(localStorage.getItem('irisforge_apikeys') || '{}');
+        const extras = ['civitai', 'hf'].filter(k => keys[k]).map(k => `S.${k}=${encodeURIComponent(keys[k])};`).join('');
+        if (!extras) { showMsg('keyStatus', '⚠️ Remplis d\'abord ta clé Civitai ou HuggingFace', 'err'); return; }
+        window.location.href = `intent://cles#Intent;scheme=comfy;package=com.pegase.comfy;${extras}end`;
+    }
+    if (/Android/.test(navigator.userAgent)) document.getElementById('btnComfy').style.display = '';
 
     function showKeys() {
         ['keyCivitai','keyHF','keyRunpod'].forEach(id => {
